@@ -1,0 +1,362 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MatchStage {
+  LEAGUE_PHASE
+  PLAYOFF
+  ROUND_OF_16
+  QUARTER_FINAL
+  SEMI_FINAL
+  FINAL
+}
+
+enum MatchStatus {
+  SCHEDULED
+  LIVE
+  COMPLETED
+  POSTPONED
+  CANCELLED
+}
+
+enum PlayerPosition {
+  GOALKEEPER
+  DEFENDER
+  MIDFIELDER
+  FORWARD
+}
+
+enum VarEventType {
+  GOAL_CHECK
+  DISALLOWED_GOAL
+  PENALTY_AWARDED
+  PENALTY_OVERTURNED
+  RED_CARD_REVIEW
+  IDENTITY_CHECK
+  OTHER
+}
+
+enum InjurySeverity {
+  MINOR
+  MODERATE
+  SEVERE
+}
+
+model User {
+  id          String        @id @default(cuid())
+  name        String
+  email       String?       @unique
+  imageUrl    String?
+  createdAt   DateTime      @default(now())
+  ownedGroups PredictionGroup[] @relation("GroupOwner")
+  memberships GroupMember[]
+  predictions Prediction[]
+}
+
+model Competition {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  seasons   Season[]
+  createdAt DateTime @default(now())
+}
+
+model Season {
+  id             String      @id @default(cuid())
+  name           String
+  year           Int          @unique
+  competitionId  String
+  competition    Competition  @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  matches        Match[]
+  clubHistories  ClubSeasonHistory[]
+  playerStats    PlayerSeasonStats[]
+  refereeStats   RefereeSeasonStats[]
+  createdAt      DateTime     @default(now())
+}
+
+model Club {
+  id              String   @id @default(cuid())
+  name            String
+  shortName       String
+  slug            String   @unique
+  country         String
+  founded         Int?
+  stadium         String?
+  stadiumCapacity Int?
+  crestUrl        String?
+  currentCoachId  String?
+  currentCoach    Coach?   @relation("CurrentCoach", fields: [currentCoachId], references: [id], onDelete: SetNull)
+  homeMatches     Match[]  @relation("HomeClub")
+  awayMatches     Match[]  @relation("AwayClub")
+  players         Player[]
+  histories       ClubSeasonHistory[]
+  coachHistory    CoachClubHistory[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  @@index([name])
+}
+
+model Player {
+  id             String         @id @default(cuid())
+  name           String
+  dateOfBirth    DateTime?
+  nationality    String?
+  position       PlayerPosition
+  shirtNumber    Int?
+  marketValueEur BigInt?
+  photoUrl       String?
+  clubId         String
+  club           Club           @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  seasonStats    PlayerSeasonStats[]
+  injuries       Injury[]
+  predictionPicks Prediction[]   @relation("FirstScorerPick")
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  @@index([name])
+  @@index([clubId, position])
+}
+
+model Coach {
+  id                  String            @id @default(cuid())
+  name                String
+  nationality         String?
+  preferredFormation  String?
+  uclWins             Int               @default(0)
+  uclMatches          Int               @default(0)
+  currentClubs        Club[]            @relation("CurrentCoach")
+  clubHistory         CoachClubHistory[]
+  matchupAsCoachA     CoachMatchup[]     @relation("CoachA")
+  matchupAsCoachB     CoachMatchup[]     @relation("CoachB")
+  createdAt           DateTime          @default(now())
+  @@index([name])
+}
+
+model CoachClubHistory {
+  id        String   @id @default(cuid())
+  coachId   String
+  clubId    String
+  fromDate  DateTime?
+  toDate    DateTime?
+  coach     Coach    @relation(fields: [coachId], references: [id], onDelete: Cascade)
+  club      Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  @@index([coachId, clubId])
+}
+
+model CoachMatchup {
+  id          String   @id @default(cuid())
+  coachAId    String
+  coachBId    String
+  matches     Int      @default(0)
+  coachAWins  Int      @default(0)
+  draws       Int      @default(0)
+  coachBWins  Int      @default(0)
+  coachA      Coach    @relation("CoachA", fields: [coachAId], references: [id], onDelete: Cascade)
+  coachB      Coach    @relation("CoachB", fields: [coachBId], references: [id], onDelete: Cascade)
+  @@unique([coachAId, coachBId])
+}
+
+model Match {
+  id             String       @id @default(cuid())
+  seasonId       String
+  homeClubId     String
+  awayClubId     String
+  refereeId      String?
+  stage          MatchStage
+  matchday       Int?
+  kickoffAt      DateTime
+  venue          String?
+  status         MatchStatus  @default(SCHEDULED)
+  homeScore      Int?
+  awayScore      Int?
+  halfHomeScore  Int?
+  halfAwayScore  Int?
+  season         Season       @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  homeClub       Club         @relation("HomeClub", fields: [homeClubId], references: [id])
+  awayClub       Club         @relation("AwayClub", fields: [awayClubId], references: [id])
+  referee        Referee?     @relation(fields: [refereeId], references: [id], onDelete: SetNull)
+  stats          MatchStats?
+  varEvents      VarEvent[]
+  predictions    Prediction[]
+  createdAt      DateTime     @default(now())
+  @@index([seasonId, kickoffAt])
+  @@index([homeClubId, awayClubId])
+}
+
+model PredictionGroup {
+  id          String        @id @default(cuid())
+  name        String
+  inviteCode  String        @unique @default(cuid())
+  ownerId     String
+  owner       User          @relation("GroupOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members     GroupMember[]
+  predictions Prediction[]
+  createdAt   DateTime      @default(now())
+}
+
+model GroupMember {
+  id        String          @id @default(cuid())
+  groupId   String
+  userId    String
+  points    Int             @default(0)
+  joinedAt  DateTime        @default(now())
+  group     PredictionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([groupId, userId])
+  @@index([groupId, points])
+}
+
+model Prediction {
+  id               String          @id @default(cuid())
+  groupId          String
+  userId           String
+  matchId          String
+  homeScore        Int
+  awayScore        Int
+  halfHomeScore    Int?
+  halfAwayScore    Int?
+  firstScorerId    String?
+  totalYellowCards Int?
+  totalRedCards    Int?
+  varIntervention  Boolean?
+  pointsAwarded    Int             @default(0)
+  group            PredictionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match            Match           @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  firstScorer      Player?         @relation("FirstScorerPick", fields: [firstScorerId], references: [id], onDelete: SetNull)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  @@unique([groupId, userId, matchId])
+  @@index([groupId, pointsAwarded])
+  @@index([matchId])
+}
+
+model MatchStats {
+  id                 String   @id @default(cuid())
+  matchId            String   @unique
+  homePossession     Float?
+  awayPossession     Float?
+  homeShots          Int?
+  awayShots          Int?
+  homeShotsOnTarget  Int?
+  awayShotsOnTarget  Int?
+  homeShotsOffTarget Int?
+  awayShotsOffTarget Int?
+  homeXg             Float?
+  awayXg             Float?
+  homeXa             Float?
+  awayXa             Float?
+  homeCorners        Int?
+  awayCorners        Int?
+  homeFouls          Int?
+  awayFouls          Int?
+  homeOffsides       Int?
+  awayOffsides       Int?
+  homeYellowCards    Int?
+  awayYellowCards    Int?
+  homeRedCards       Int?
+  awayRedCards       Int?
+  homeDirectReds     Int?
+  awayDirectReds     Int?
+  homeSecondYellowReds Int?
+  awaySecondYellowReds Int?
+  varChecks          Int      @default(0)
+  homeStatsJson      Json?
+  awayStatsJson      Json?
+  match              Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  updatedAt          DateTime @updatedAt
+}
+
+model Referee {
+  id          String               @id @default(cuid())
+  name        String
+  nationality String?
+  matches     Match[]
+  seasonStats RefereeSeasonStats[]
+  createdAt   DateTime             @default(now())
+  @@index([name])
+}
+
+model RefereeSeasonStats {
+  id                  String   @id @default(cuid())
+  refereeId           String
+  seasonId            String
+  matches             Int      @default(0)
+  yellowCards         Float    @default(0)
+  redCards            Float    @default(0)
+  fouls               Float    @default(0)
+  penalties           Int      @default(0)
+  varChecks           Float    @default(0)
+  referee             Referee  @relation(fields: [refereeId], references: [id], onDelete: Cascade)
+  season              Season   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  @@unique([refereeId, seasonId])
+}
+
+model VarEvent {
+  id          String       @id @default(cuid())
+  matchId     String
+  minute      Int
+  eventType   VarEventType
+  description String
+  overturned  Boolean      @default(false)
+  match       Match        @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  createdAt   DateTime     @default(now())
+  @@index([matchId, minute])
+}
+
+model ClubSeasonHistory {
+  id             String   @id @default(cuid())
+  clubId         String
+  seasonId       String
+  appearances    Int      @default(0)
+  wins           Int      @default(0)
+  draws          Int      @default(0)
+  losses         Int      @default(0)
+  goalsFor       Int      @default(0)
+  goalsAgainst   Int      @default(0)
+  finalPosition  Int?
+  reachedStage   String?
+  champion       Boolean  @default(false)
+  runnerUp       Boolean  @default(false)
+  club           Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  season         Season   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  @@unique([clubId, seasonId])
+  @@index([seasonId, finalPosition])
+}
+
+model PlayerSeasonStats {
+  id              String   @id @default(cuid())
+  playerId        String
+  seasonId        String
+  appearances     Int      @default(0)
+  starts          Int      @default(0)
+  minutes         Int      @default(0)
+  goals           Int      @default(0)
+  assists         Int      @default(0)
+  expectedGoals   Float    @default(0)
+  expectedAssists Float    @default(0)
+  yellowCards     Int      @default(0)
+  redCards        Int      @default(0)
+  averageRating   Float?
+  player          Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  season          Season   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  @@unique([playerId, seasonId])
+  @@index([seasonId, goals])
+  @@index([seasonId, assists])
+}
+
+model Injury {
+  id          String         @id @default(cuid())
+  playerId    String
+  name        String
+  severity    InjurySeverity
+  startedAt   DateTime
+  expectedReturn DateTime?
+  returnedAt  DateTime?
+  player      Player         @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  @@index([playerId, startedAt])
+}
