@@ -1,0 +1,2 @@
+import Link from "next/link";
+export default function NotFound() { return <main className="grid min-h-screen place-items-center bg-night p-6 text-slate-100"><div className="text-center"><p className="text-sm text-electric">404 · niet gevonden</p><h1 className="mt-2 text-2xl font-semibold">Deze pagina bestaat niet.</h1><Link className="mt-5 inline-block text-sm text-slate-400 hover:text-white" href="/">Terug naar dashboard</Link></div></main>; }
